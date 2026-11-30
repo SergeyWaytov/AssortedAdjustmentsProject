@@ -247,8 +247,11 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                     }
                     string en = enIdx >= 0 && enIdx < td.Languages.Length ? td.Languages[enIdx] : null;
                     string ru = ruIdx >= 0 && ruIdx < td.Languages.Length ? td.Languages[ruIdx] : null;
-                    bool enLore = en != null && en.Contains("Silver-Eyed Man");
-                    bool ruLore = ru != null && ru.Contains("сереброглазого");
+                    // Markers cover both researches (the Mindfragger header says
+                    // "Silver-Eyed Man"; the Psychic lore's EN text only contains
+                    // lowercase "silver-eyed" + its own breakthrough header).
+                    bool enLore = en != null && (en.Contains("Silver-Eyed Man") || en.Contains("Psychic Influences breakthrough"));
+                    bool ruLore = ru != null && (ru.Contains("сереброглаз") || ru.Contains("Психические влияния"));
                     Debug.Log($"[AAP] Vanilla lore term '{key}': EN {(en?.Length ?? 0)} chars (lore={enLore}), RU {(ru?.Length ?? 0)} chars (lore={ruLore}).");
                 }
             }
