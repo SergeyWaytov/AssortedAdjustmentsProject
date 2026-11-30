@@ -10,8 +10,6 @@ AAP_Excavating,Text,,EXCAVATING:,РАСКОПКИ:
 AAP_WillAttack,Text,,WILL ATTACK:,АТАКУЕТ:
 AAP_PRECISION_SHOT,Ability Name,,Precision Shot,Точный выстрел
 AAP_PRECISION_SHOT_DESC,Ability Description,,The next attack costs 0 AP and gains +20% accuracy. Costs 4 WP. Limited to 1 use per turn.,Следующая атака стоит 0 ОД и получает +20% меткости. Стоит 4 В. Один раз за ход.
-AAP_MINDFRAGGER_LORE,Text,," "," "
-AAP_PSYCHIC_INFLUENCES_LORE,Text,," "," "
 AAP_EVAC_PROMPT,Text,,Evacuate Squad?,Эвакуировать отряд?
 AAP_SCRAP_AIRCRAFT,Text,,SCRAP AIRCRAFT?,УТИЛИЗИРОВАТЬ ТРАНСПОРТ?
 AAP_LAST_AIRCRAFT,Text,,This is Phoenix Point's last aircraft available,Это последний доступный летательный аппарат Феникса
@@ -53,8 +51,8 @@ AAP_CFG_EnablePlentifulDrops,Text,,Plentiful item drops,Обильный вып�
 AAP_CFG_EnablePlentifulDrops_DESC,Text,,"Reduced item destruction chance and extra loot drops from fallen enemies.","Снижен шанс разрушения предметов и увеличены выпадения лута с поверженных врагов."
 AAP_CFG_PersonalAbilitiesCount,Text,,Personal abilities count,Количество личных способностей
 AAP_CFG_PersonalAbilitiesCount_DESC,Text,,"Personal ability slots per soldier (vanilla 3, max 7).","Число слотов личных способностей на солдата (ванильное 3, максимум 7)."
-AAP_CFG_FrenzySpeedCoefficient,Text,,Frenzy speed coefficient,Коэффициент скорости (Ярость)
-AAP_CFG_FrenzySpeedCoefficient_DESC,Text,,"Frenzy speed multiplier. 1.5 = toned-down +50% (vanilla value). The old 1.75 allowed cross-map rushes.","Множитель скорости для способности «Ярость». 1.5 = смягчённые +50% (ванильное значение). Прежнее 1.75 позволяло рывки через всю карту."
+AAP_CFG_FrenzySpeedCoefficient,Text,,Frenzy speed multiplier,Множитель скорости (Ярость)
+AAP_CFG_FrenzySpeedCoefficient_DESC,Text,,"Final frenzy SPEED multiplier: 1.5 = +50%. 1 or lower disables the speed bonus. Applies to every Frenzy status instance.","Итоговый множитель скорости в ярости: 1,5 = +50%; 1 и ниже отключает бонус скорости."
 AAP_CFG_VehicleAmmoMultiplier,Text,,Vehicle weapon ammo multiplier,Множитель боезапаса оружия техники
 AAP_CFG_VehicleAmmoMultiplier_DESC,Text,,"Ammo charges multiplier for ground vehicle turret weapons (Armadillo, Scarab, Aspida, Mutog, Kaos Buggy). 1.5 = +50%.","Множитель зарядов боезапаса для башенного оружия наземной техники (Армадилло, Скараб, Аспида, Мутог, багги Каоса). 1.5 = +50%."
 AAP_CFG_DeploymentCap,Text,,Deployment cap,Лимит развёртывания
@@ -97,10 +95,10 @@ AAP_CFG_FacilityPopupExtraInfo,Text,,"Base facility popup: extended info","Ок�
 AAP_CFG_FacilityPopupExtraInfo_DESC,Text,,"Adds healing / repair / vehicle status lines below the description when inspecting a base facility (now positioned below the text instead of overlapping it). Applies immediately.","Добавляет строки лечения / ремонта / транспорта под описанием при осмотре объекта базы (теперь под текстом, а не поверх него). Применяется сразу."
 AAP_CFG_VerboseDiagnostics,Text,,"Diagnostic logging","Диагностический журнал"
 AAP_CFG_VerboseDiagnostics_DESC,Text,,"Writes [AAP][SEEKER] support lines to Player.log that map mod-vanilla interactions (stat-mod traffic, popup layout, base-screen fields). Keep ON when reporting issues -- it is deduplicated and log-only, no gameplay effect.","Пишет строки поддержки [AAP][SEEKER] в Player.log, отображающие взаимодействия мода с ванилью (трафик стат-модов, разметка всплывающих окон, поля экрана базы). Держите ВКЛ при отправке отчётов -- дедуплицировано, только журнал, без влияния на геймплей."
-AAP_CFG_FrenzyWillpowerCoefficient,Text,,"Frenzy willpower coefficient","Коэффициент ярости: сила воли"
-AAP_CFG_FrenzyWillpowerCoefficient_DESC,Text,,"Absolute Frenzy willpower coefficient (vanilla 0). Default 1.5 boosts WP gain while Frenzied for a stronger punch. Set 0 to retain vanilla. Restart the game after changing this option.","Абсолютный коэффициент силы воли для Ярости (ваниль 0). По умолчанию 1.5 увеличивает прирост воли, В, в состоянии ярости для более сильного рывка. 0 -- ваниль. Требует перезапуска игры."
-AAP_CFG_FrenzyDamageCoefficient,Text,,"Frenzy damage coefficient","Коэффициент ярости: урон"
-AAP_CFG_FrenzyDamageCoefficient_DESC,Text,,"Absolute Frenzy damage coefficient (vanilla 0). Default 1.5 boosts damage while Frenzied for a stronger punch. Set 0 to retain vanilla. Restart the game after changing this option.","Абсолютный коэффициент урона для Ярости (ваниль 0). По умолчанию 1.5 увеличивает урон в состоянии ярости для более сильного рывка. 0 -- ваниль. Требует перезапуска игры."
+AAP_CFG_FrenzyWillpowerCoefficient,Text,,Frenzy willpower multiplier,Множитель силы воли (Ярость)
+AAP_CFG_FrenzyWillpowerCoefficient_DESC,Text,,"Final frenzy WILLPOWER multiplier: 1.5 = +50%. 1 or lower disables. Vanilla Frenzy adds no willpower.","Итоговый множитель силы воли в ярости: 1,5 = +50%; 1 и ниже отключает бонус (в ванили ярость не даёт силы воли)."
+AAP_CFG_FrenzyDamageCoefficient,Text,,Frenzy damage multiplier,Множитель урона (Ярость)
+AAP_CFG_FrenzyDamageCoefficient_DESC,Text,,"Final frenzy DAMAGE multiplier: 1.5 = +50%. 1 or lower disables the damage bonus. Applies to every Frenzy status instance.","Итоговый множитель урона в ярости: 1,5 = +50%; 1 и ниже отключает бонус урона."
 AAP_CFG_SmartRightClickGuard,Text,,"Smart right-click: accidental-move guard","Умная правая кнопка: защита от случайного перемещения"
 AAP_CFG_SmartRightClickGuard_DESC,Text,,"Right-click keeps issuing move orders normally (vehicles included). The only blocked case: a right-click landing on the exact tile that was under the cursor right after a contextual menu was closed by right-click - the 'accidental move' players reported. Applies immediately.","Правая кнопка по-прежнему отдаёт приказы на перемещение (включая технику). Блокируется только один случай: щелчок правой кнопкой по той же клетке, что была под курсором сразу после закрытия контекстного меню правой кнопкой - те самые «случайные перемещения». Применяется сразу."
 PX_ALIEN_MINDFRAGGER_RESEARCHDEF_COMPLETE,Text,,"Summary: Mindfraggers are a bio-weapon designed to control, and possibly abduct human subjects. The creature’s head detaches from the body during an attack, becoming permanently linked to its host. Fortunately, killing the attached creature will remove it safely, restoring the victim to a normal state of mind.
