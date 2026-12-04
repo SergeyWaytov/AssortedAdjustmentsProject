@@ -97,6 +97,10 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             // activate via Prepare() according to the mod options)
             LimitedWar.Apply(DefCache);
 
+            // Improvised Arsenal (off by default; def cloning is idempotent, so
+            // enabling mid-session via Mod Options creates the items immediately)
+            ImprovisedArsenal.Apply(DefCache);
+
             // Update soldier templates and create the fixed Jacob reference
             FixSoldierTemplates();
 
@@ -123,6 +127,9 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 Debug.Log("[AAP] Config changed - re-applying def adjustments.");
                 AbilityAdjustments.Apply(DefCache);
                 VehicleAdjustments.Apply(DefCache);
+                // Improvised Arsenal: cloning is GUID-idempotent, so flipping the
+                // toggle on mid-session immediately creates the weapon defs.
+                ImprovisedArsenal.Apply(DefCache);
                 // AAP G2: Festering Skies / Corrupted Horizons adjustments cannot be
                 // live-reversed (defs are mutated, not captured/restored). Removed
                 // the no-op re-apply calls here; toggling these requires a game restart

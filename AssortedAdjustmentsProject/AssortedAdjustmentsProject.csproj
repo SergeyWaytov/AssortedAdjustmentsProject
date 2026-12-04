@@ -46,6 +46,7 @@
                 <Compile Include="FesteringSkiesAdjustments.cs" />
                 <Compile Include="GeoscapeFacilitiesPatches.cs" />
                 <Compile Include="Helpers.cs" />
+                <Compile Include="ImprovisedArsenal.cs" />
                 <Compile Include="LimitedWarAdjustments.cs" />
                 <Compile Include="LootMechanics.cs" />
                 <Compile Include="PoisonRework.cs" />
