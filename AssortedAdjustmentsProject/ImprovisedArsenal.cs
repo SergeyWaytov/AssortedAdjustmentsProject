@@ -81,7 +81,7 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                     weapon.Tags = MakeTags(cache,
                         "MeleeWeapon_TagDef", "MeleeItem_TagDef", "ManufacturableItem_TagDef",
                         "StandaloneItem_TagDef", "Neutral_FactionTagDef", "Berserker_ClassTagDef");
-                });
+                }) != null ? 1 : 0;
 
                 // ── Nail Gun (assault rifle) ──────────────────────────────
                 made += MakeGun(cache,
@@ -117,19 +117,20 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
 
         // ── Helpers ───────────────────────────────────────────────────
 
-        /// <summary>Clones a base weapon, retunes it per the spec action, localizes name/desc.</summary>
-        private static int MakeWeapon(DefCache cache, string baseName, string defName,
+        /// <summary>Clones a base weapon, retunes it per the spec action, localizes
+        /// name/desc. Returns the created (or pre-existing, idempotent) def, or null.</summary>
+        private static WeaponDef MakeWeapon(DefCache cache, string baseName, string defName,
             string weaponGuid, string viewGuid, string nameKey, string descKey, Action<WeaponDef> tune)
         {
             var source = cache.GetDef<WeaponDef>(baseName);
             if (source == null)
             {
                 Debug.LogWarning($"[AAP][IA] base def not found: {baseName} - skipped.");
-                return 0;
+                return null;
             }
 
             var weapon = Helpers.CreateDefFromClone(source, weaponGuid, defName);
-            if (weapon == null) return 0;
+            if (weapon == null) return null;
 
             // Localized identity (EN+RU via AAP_Localization.csv, AAP_ term keys)
             var view = Helpers.CreateDefFromClone(source.ViewElementDef, viewGuid, $"E_View [{defName}]");
@@ -141,7 +142,7 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             }
 
             tune(weapon);
-            return 1;
+            return weapon;
         }
 
         /// <summary>Full gun set: weapon clone + own cloned ammo clip, linked together.</summary>
@@ -162,23 +163,23 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             }
 
             // Weapon
-            int ok = MakeWeapon(cache, baseWeaponName, weaponDefName, weaponGuid, viewGuid, nameKey, descKey, weapon =>
+            var weapon = MakeWeapon(cache, baseWeaponName, weaponDefName, weaponGuid, viewGuid, nameKey, descKey, w =>
             {
-                SetKeyword(weapon, "Damage_DamageKeywordDataDef", damage);
+                SetKeyword(w, "Damage_DamageKeywordDataDef", damage);
                 // EffectiveRange's public setter doesn't exist (compile-verified);
                 // use the backing field, the same proven pattern as WeaponPatches.
-                Traverse.Create(weapon).Field("_effectiveRange").SetValue(range);
-                weapon.SpreadDegrees = spread;
-                weapon.ChargesMax = charges;
-                weapon.ManufactureMaterials = matCost;
-                weapon.ManufactureTech = techCost;
-                weapon.ManufacturePointsCost = pointsCost;
-                weapon.UnlockRequirements = null;
-                weapon.Tags = MakeTags(cache,
+                Traverse.Create(w).Field("_effectiveRange").SetValue(range);
+                w.SpreadDegrees = spread;
+                w.ChargesMax = charges;
+                w.ManufactureMaterials = matCost;
+                w.ManufactureTech = techCost;
+                w.ManufacturePointsCost = pointsCost;
+                w.UnlockRequirements = null;
+                w.Tags = MakeTags(cache,
                     "StandaloneItem_TagDef", "GunWeapon_TagDef", "ManufacturableItem_TagDef",
                     "Neutral_FactionTagDef", itemTag, classTag);
             });
-            if (ok == 0) return 0;
+            if (weapon == null) return 0;
 
             // Ammo clip
             var clip = Helpers.CreateDefFromClone(baseClip, clipGuid, clipDefName);
@@ -198,11 +199,19 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             clip.ManufacturePointsCost = 1f;
             clip.UnlockRequirements = null;
 
-            // Link: the gun accepts only its own clip
-            var weaponDef = cache.GetDef<WeaponDef>(weaponDefName);
-            if (weaponDef != null)
+            // Link: the gun accepts only its own clip. AAP 1.4.1 fix - the first
+            // build re-looked the weapon up through DefCache, whose name map is
+            // snapshotted at boot and never sees defs cloned after that, so the
+            // link silently no-op'd (live-caught via PPCli: guns kept pointing at
+            // the research-gated NE base clips). Use the direct MakeWeapon result.
+            if (clip is PhoenixPoint.Tactical.Entities.Equipments.TacticalItemDef clipItem)
             {
-                weaponDef.CompatibleAmmunition = new[] { clip as PhoenixPoint.Tactical.Entities.Equipments.TacticalItemDef };
+                weapon.CompatibleAmmunition = new[] { clipItem };
+                Debug.Log($"[AAP][IA] {weapon.name} linked to its own clip {clipDefName}.");
+            }
+            else
+            {
+                Debug.LogWarning($"[AAP][IA] {clipDefName} is not a TacticalItemDef - ammo link skipped.");
             }
 
             return 1;
