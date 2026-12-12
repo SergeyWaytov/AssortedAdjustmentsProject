@@ -3,6 +3,8 @@ using Base.Defs;
 using Base.UI;
 using HarmonyLib;
 using PhoenixPoint.Common.Entities.GameTags;
+using PhoenixPoint.Common.Entities.Items;
+using PhoenixPoint.Geoscape.Levels;
 using PhoenixPoint.Tactical.Entities.Weapons;
 using System;
 using UnityEngine;
@@ -242,6 +244,61 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 else Debug.LogWarning($"[AAP][IA] tag def not found: {tagName}");
             }
             return tags;
+        }
+
+        // ── MANUFACTURING REGISTRATION (AAP 1.4.2) ─────────────────────
+        // The Manufacturing menu does NOT scan the DefRepository: GeoFaction's
+        // item list is seeded from GeoFactionDef.StartingManufacturableItems
+        // (a fixed serialized array) and grows only via Manufacture.AddAvailableItem
+        // or when a soldier learns a NEW specialization. Defs cloned into the
+        // repository therefore never appear in the menu by themselves - live
+        // user report (FelixRaigh): "nothing appears in manufacture even in a
+        // new campaign". Fix: register all five items with the Phoenix faction
+        // at every geoscape level start. AddAvailableItem itself skips items
+        // already on the list, so this is idempotent per save-load.
+        private static readonly (string guid, string label)[] ManufacturableGuids =
+        {
+            (SpearWeaponGuid, "Rebar Spear"),
+            (NailGunWeaponGuid, "Nail Gun"),
+            (NailGunClipGuid, "Nail Gun Magazine"),
+            (RailgunWeaponGuid, "DIY Railgun"),
+            (RailgunClipGuid, "Capacitor Bank")
+        };
+
+        [HarmonyPatch(typeof(GeoLevelController), "OnLevelStart")]
+        public static class ImprovisedArsenal_RegisterManufacturing_Patch
+        {
+            static void Postfix(GeoLevelController __instance)
+            {
+                try
+                {
+                    var cfg = ModMain.Cfg;
+                    if (cfg == null || !cfg.EnableImprovisedArsenal) return;
+
+                    var phoenix = __instance?.PhoenixFaction;
+                    if (phoenix?.Manufacture == null) return;
+
+                    var repo = GameUtl.GameComponent<DefRepository>();
+                    int added = 0;
+                    foreach (var (guid, label) in ManufacturableGuids)
+                    {
+                        var itemDef = repo.GetDef(guid) as ItemDef;
+                        if (itemDef == null)
+                        {
+                            Debug.LogWarning($"[AAP][IA] manufacturing registration: def {label} not in repository (config off at creation time?).");
+                            continue;
+                        }
+                        phoenix.Manufacture.AddAvailableItem(itemDef);
+                        added++;
+                    }
+                    if (added > 0)
+                        Debug.Log($"[AAP][IA] Manufacturing: {added} improvised item(s) registered with the Phoenix faction.");
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError($"[AAP][IA] manufacturing registration failed: {e.Message}");
+                }
+            }
         }
     }
 }
