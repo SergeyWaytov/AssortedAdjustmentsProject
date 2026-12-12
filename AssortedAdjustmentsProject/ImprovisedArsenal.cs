@@ -246,16 +246,23 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             return tags;
         }
 
-        // ── MANUFACTURING REGISTRATION (AAP 1.4.2) ─────────────────────
+        // ── MANUFACTURING REGISTRATION (AAP 1.4.2 → fixed 1.4.3) ────────
         // The Manufacturing menu does NOT scan the DefRepository: GeoFaction's
         // item list is seeded from GeoFactionDef.StartingManufacturableItems
         // (a fixed serialized array) and grows only via Manufacture.AddAvailableItem
         // or when a soldier learns a NEW specialization. Defs cloned into the
         // repository therefore never appear in the menu by themselves - live
         // user report (FelixRaigh): "nothing appears in manufacture even in a
-        // new campaign". Fix: register all five items with the Phoenix faction
-        // at every geoscape level start. AddAvailableItem itself skips items
-        // already on the list, so this is idempotent per save-load.
+        // new campaign". Additionally, the 1.4.2 attempt to register from a
+        // GeoLevelController.OnLevelStart postfix silently no-op'd: live-verified
+        // via PPCli that PhoenixFaction.Manufacture (and .Research) are still
+        // NULL at OnLevelStart - the faction initializes later in the level
+        // sequence, and the same trap silently disabled the psychic retroactive
+        // gates. Fix: OnLevelStart now only RESETS the per-level latch; the
+        // Update postfix below retries every frame until the faction is ready
+        // and registers (AddAvailableItem itself skips duplicates, so this is
+        // idempotent). Proven live: invoking the registration body once the
+        // faction is ready registers all 5 items and logs success.
         private static readonly (string guid, string label)[] ManufacturableGuids =
         {
             (SpearWeaponGuid, "Rebar Spear"),
@@ -265,18 +272,32 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             (RailgunClipGuid, "Capacitor Bank")
         };
 
+        private static bool _registeredThisLevel;
+
         [HarmonyPatch(typeof(GeoLevelController), "OnLevelStart")]
         public static class ImprovisedArsenal_RegisterManufacturing_Patch
         {
+            // New level started -> registration must re-run once the faction
+            // is up (GeoLevelController.Update postfix does the actual work).
+            static void Postfix()
+            {
+                _registeredThisLevel = false;
+            }
+        }
+
+        [HarmonyPatch(typeof(GeoLevelController), "Update")]
+        public static class ImprovisedArsenal_DeferredRegistration_Patch
+        {
             static void Postfix(GeoLevelController __instance)
             {
+                if (_registeredThisLevel) return;
                 try
                 {
                     var cfg = ModMain.Cfg;
                     if (cfg == null || !cfg.EnableImprovisedArsenal) return;
 
                     var phoenix = __instance?.PhoenixFaction;
-                    if (phoenix?.Manufacture == null) return;
+                    if (phoenix?.Manufacture == null) return;   // not ready yet - retry next frame
 
                     var repo = GameUtl.GameComponent<DefRepository>();
                     int added = 0;
@@ -285,7 +306,7 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                         var itemDef = repo.GetDef(guid) as ItemDef;
                         if (itemDef == null)
                         {
-                            Debug.LogWarning($"[AAP][IA] manufacturing registration: def {label} not in repository (config off at creation time?).");
+                            Debug.LogWarning($"[AAP][IA] manufacturing registration: def {label} not in repository.");
                             continue;
                         }
                         phoenix.Manufacture.AddAvailableItem(itemDef);
@@ -298,6 +319,9 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 {
                     Debug.LogError($"[AAP][IA] manufacturing registration failed: {e.Message}");
                 }
+                // Applied (or errored) - stop retrying this level either way,
+                // so a failure cannot spam the log every frame.
+                _registeredThisLevel = true;
             }
         }
     }
