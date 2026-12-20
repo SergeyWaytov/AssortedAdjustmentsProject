@@ -6,6 +6,7 @@ using PhoenixPoint.Tactical.Entities.DamageKeywords;
 using PhoenixPoint.Tactical.Entities.Weapons;
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -26,13 +27,27 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 Log("Siren Injector viral damage set to 3.");
             }
 
-            // ===== NJ Technician Mech Arms =====
+            // ===== NJ Technician Mech Arms ("Tech Strike" rework) =====
+            // Ported from the Modnix-era TechStrike mod: the Mech Arms get a real
+            // attack payload (10 damage / 40 piercing / 18 paralysing), replacing
+            // their vanilla keyword list. AAP adds 8 charges on top.
             var mechArms = cache.GetDef<WeaponDef>("NJ_Technician_MechArms_WeaponDef");
             if (mechArms != null)
             {
+                var damageKeyword = cache.GetDef<DamageKeywordDef>("Damage_DamageKeywordDataDef");
+                var pierceKeyword = cache.GetDef<DamageKeywordDef>("Piercing_DamageKeywordDataDef");
+                var paralyseKeyword = cache.GetDef<DamageKeywordDef>("Paralysing_DamageKeywordDataDef");
+                if (mechArms.DamagePayload != null && damageKeyword != null && pierceKeyword != null && paralyseKeyword != null)
+                {
+                    mechArms.DamagePayload.DamageKeywords = new List<DamageKeywordPair>
+                    {
+                        new DamageKeywordPair { DamageKeywordDef = damageKeyword, Value = 10f },
+                        new DamageKeywordPair { DamageKeywordDef = pierceKeyword, Value = 40f },
+                        new DamageKeywordPair { DamageKeywordDef = paralyseKeyword, Value = 18f },
+                    };
+                }
                 mechArms.ChargesMax = 8;
-                AddDamageKeyword(mechArms, "Paralysing_DamageKeywordDataDef", 18f, cache);
-                Log("Mech Arms: charges=8, Paralyze 18 added.");
+                Log("Mech Arms (Tech Strike): Damage 10, Pierce 40, Paralyze 18, charges 8.");
             }
 
             // ===== Laser Array =====
@@ -132,12 +147,13 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             if (boneSpike != null)
             {
                 boneSpike.SpreadDegrees = 1.5f;
+                // Q2: zero means unlimited (intentional). Engine convention: 0 = no charge cap.
                 boneSpike.ChargesMax = 0;
                 ModifyDamageKeyword(boneSpike, "Piercing_DamageKeywordDataDef", 25f);
                 ModifyDamageKeyword(boneSpike, "Poison_DamageKeywordDataDef", 50f);
-                Log("Venom Torso bone spike patched.");
+                Log("Venom Torso bone spike patched (ChargesMax=0 = unlimited, intentional).");
             }
-            
+
 
             // ===== Slamstrike Shotgun =====
             var slamstrike = cache.GetDef<WeaponDef>("FS_SlamstrikeShotgun_WeaponDef");
@@ -160,24 +176,24 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 ModifyDamageKeyword(lightSniper, "Damage_DamageKeywordDataDef", 110f);
                 Log("Light Sniper Rifle patched: Damage 110, Range 60.");
             }
-            // ===== Tyr‑1 Autocannon (FS_Autocannon_WeaponDef) =====
+            // ===== Tyr-1 Autocannon (FS_Autocannon_WeaponDef) =====
             var tyr1 = cache.GetDef<WeaponDef>("FS_Autocannon_WeaponDef");
             if (tyr1 != null)
             {
                 tyr1.APToUsePerc = 50;                      // 2 AP
                 Traverse.Create(tyr1).Field("_effectiveRange").SetValue(25);
                 ModifyDamageKeyword(tyr1, "Shredding_DamageKeywordDataDef", 10f);
-                
+
                 ModifyDamageKeyword(tyr1, "Damage_DamageKeywordDataDef", 60f);
-                
+
                 var payload = tyr1.DamagePayload;
                 if (payload != null)
                 {
                     payload.ObjectMultiplier = 2f;
                     payload.StopOnFirstHit = false;
-                    Log($"Tyr‑1 payload: Multiplier={payload.ObjectMultiplier}, Stop={payload.StopOnFirstHit}");
+                    Log($"Tyr-1 payload: Multiplier={payload.ObjectMultiplier}, Stop={payload.StopOnFirstHit}");
                 }
-                Log("Tyr‑1 Autocannon patched.");
+                Log("Tyr-1 Autocannon patched.");
             }
             // ===== Vidar Grenade Launcher =====
             var vidar = cache.GetDef<WeaponDef>("FS_AssaultGrenadeLauncher_WeaponDef");
@@ -196,6 +212,29 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             // ===== Ammo Items =====
             SetChargesMaxIfExists(cache, "MechArms_AmmoClip_ItemDef", 8, typeof(ItemDef));
             SetChargesMaxIfExists(cache, "PX_LaserArray_AmmoClip_ItemDef", 30, typeof(ItemDef));
+
+            // ===== DLC presence diagnostics (Kaos Engines & Festering Skies) =====
+            // The FS_ prefix covers both KE operative weapons (Tyr-1 Autocannon,
+            // Vidar GL, Slamstrike, Light Sniper Rifle - names verified against
+            // TFTV) and is simply absent from the DefRepository when the DLC is
+            // not installed. Log what is available so the Player.log always
+            // shows whether the KE patches could apply.
+            string[] dlcProbe =
+            {
+                "FS_Autocannon_WeaponDef",             // KE: Tyr-1 Autocannon
+                "FS_AssaultGrenadeLauncher_WeaponDef", // KE: Vidar GL
+                "FS_SlamstrikeShotgun_WeaponDef",      // KE: Slamstrike Shotgun
+                "FS_LightSniperRifle_WeaponDef"        // KE: Light Sniper Rifle
+            };
+            int present = 0;
+            foreach (string probe in dlcProbe)
+            {
+                bool found = cache.GetDef<WeaponDef>(probe) != null;
+                if (found) present++;
+                Log($"DLC probe: {probe} = {(found ? "found" : "NOT found")}");
+            }
+            Log($"Kaos Engines weapon defs present: {present}/{dlcProbe.Length}" +
+                (present == 0 ? " - DLC not installed, KE weapon patches skipped (no error)." : "."));
 
             Log("WeaponAdjustments finished.");
         }

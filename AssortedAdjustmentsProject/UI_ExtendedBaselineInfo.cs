@@ -1,8 +1,46 @@
-﻿using HarmonyLib;
+// UI_ExtendedBaselineInfo.cs -- AAP Phase 3 (WHOLE-FILE REPLACEMENT).
+// ----------------------------------------------------------------------------
+// Reported bug (Phase 3): "base facility inspection in RU got text ON TOP of
+// each other, instead of not showing where its not supposed to be / spacing
+// out."
+//
+// Root cause in the 2b version: the extended-info block was a CLONE of the
+// popup's Description Text, instantiated as a SIBLING under the same parent
+// -- which copies the Description's rect and anchored position exactly. Two
+// Text components on the same rect = both render in the same spot. In
+// English the strings are short, so the collision was easy to miss; in
+// Russian the localized strings are longer and the overlap is plainly
+// visible.
+//
+// Phase 3 fix:
+//   1. The clone is positioned BELOW the Description: the anchor's rendered
+//      height is measured (after a forced layout rebuild so the ACTIVE
+//      language's wrapped line count is included), and the clone's
+//      anchoredPosition is shifted down by that height plus a small gap.
+//      Long RU lines WRAP inside the anchor's width instead of spilling.
+//   2. The popup window (the UIFacilityInfoPopup's own RectTransform) is
+//      grown downward by the block's measured height so the new text fits
+//      INSIDE the window instead of overflowing its background. The pivot
+//      handling keeps the window's TOP edge stationary for all common
+//      pivot configurations (0.5 / top / bottom).
+//   3. Hide-don't-break policy: if anything in the layout math fails, the
+//      clone is destroyed -- the popup falls back to clean vanilla instead
+//      of showing text where it is not supposed to be.
+//   4. Seeker metrics (once): anchor height, block height, window name,
+//      window size before/after -- plus the AAPDiagnostics hierarchy dump
+//      of the whole popup (probe Seeker_FacilityPopupLayout) so the exact
+//      RU layout is visible in the next Player.log.
+//   5. Option gate: "Base facility popup: extended info" (default on).
+// ----------------------------------------------------------------------------
+using HarmonyLib;
+using I2.Loc;
+using PhoenixPoint.Geoscape.Entities;
+using PhoenixPoint.Geoscape.Entities.PhoenixBases;
+using PhoenixPoint.Geoscape.Entities.Sites;
+using PhoenixPoint.Geoscape.View.ViewControllers.PhoenixBase;
 using System;
-using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,136 +49,116 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
     [HarmonyPatch]
     public static class ExtendedBaseInfo
     {
+        private const float BlockGap = 8f;
+
         [HarmonyPatch(
             typeof(PhoenixPoint.Geoscape.View.ViewControllers.PhoenixBase.UIFacilityInfoPopup),
             "Show")]
         [HarmonyPostfix]
-        public static void Show_Postfix(object __instance, object facility)
+        public static void Show_Postfix(UIFacilityInfoPopup __instance, GeoPhoenixFacility facility)
         {
-            if (__instance == null || facility == null) return;
+            Text clone = null;
             try
             {
-                Debug.Log($"[AAP] ExtendedBaseInfo: Show_Postfix triggered for facility: {Traverse.Create(facility).Field("name").GetValue<string>()}");
+                if (ModMain.Cfg?.FacilityPopupExtraInfo == false) return;
 
-                var traverse = Traverse.Create(__instance);
-                Transform container = traverse.Field("transform")
-                    .GetValue<Transform>()?
-                    .Find("InfoPanel/Content/StatsContainer");
-                if (container == null) return;
+                GeoPhoenixBase pxBase = facility?.PxBase;
+                Text anchor = __instance?.Description;
+                if (pxBase == null || anchor == null) return;
 
-                // Remove any old custom rows that we might have added previously
-                foreach (Transform child in container)
+                // Remove any previous AAP block (popup reuse between facilities).
+                Transform parent = anchor.transform.parent;
+                if (parent == null) return;
+                Transform old = parent.Find("AAP_BaseDetails");
+                if (old != null) UnityEngine.Object.Destroy(old.gameObject);
+
+                int wounded = pxBase.SoldiersInBase.Count(s => s.Health.Value < s.Health.Max);
+                var lines = new List<string>
                 {
-                    if (child.name.StartsWith("AAP_"))
-                        UnityEngine.Object.Destroy(child.gameObject);
-                }
+                    $"{ModMain.Localize("HealingRate")}: {pxBase.Stats.HealSoldiersHP * 24} {ModMain.Localize("HpPerDay")}",
+                    $"{ModMain.Localize("InTreatment")}: {wounded}",
+                    $"{ModMain.Localize("RepairRate")}: {pxBase.Stats.RepairAircraftHP * 24} {ModMain.Localize("HpPerDay")}",
+                    $"{ModMain.Localize("Vehicles")}: {pxBase.VehiclesAtBase.Count()}"
+                };
+                foreach (GeoVehicle vehicle in pxBase.VehiclesAtBase)
+                    lines.Add($"  {vehicle.Name}: {vehicle.Stats.HitPoints}/{vehicle.Stats.MaxHitPoints}");
 
-                // Get the GeoPhoenixBase from the facility
-                var pxBase = Traverse.Create(facility).Property("PxBase").GetValue<object>();
-                if (pxBase == null) return;
+                // Measure the DESCRIPTION as rendered in the active language
+                // (RU wraps to more lines than EN -- this was the overlap).
+                RectTransform anchorRt = anchor.rectTransform;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(anchorRt);
+                float anchorHeight = Mathf.Max(anchor.preferredHeight, anchorRt.rect.height);
 
-                var layout = Traverse.Create(pxBase).Property("Layout").GetValue<object>();
-                var facilityList = Traverse.Create(layout).Property("Facilities").GetValue<IList>();
+                clone = UnityEngine.Object.Instantiate(anchor, parent);
+                clone.name = "AAP_BaseDetails";
+                Localize localize = clone.GetComponent<Localize>();
+                if (localize != null) UnityEngine.Object.Destroy(localize);
 
-                // --- Healing Rate ---
-                float heal = 0f;
-                foreach (var f in facilityList)
+                clone.text = string.Join("\n", lines);
+
+                // ── Position BELOW the description (the overlap fix) ─────
+                RectTransform cloneRt = clone.rectTransform;
+                Vector2 anchorPos = anchorRt.anchoredPosition;
+                cloneRt.anchoredPosition = new Vector2(anchorPos.x, anchorPos.y - anchorHeight - BlockGap);
+
+                // Measure our own block now that the text is set.
+                LayoutRebuilder.ForceRebuildLayoutImmediate(cloneRt);
+                float blockHeight = Mathf.Max(clone.preferredHeight, 20f);
+
+                // ── Grow the popup window so the block fits inside ──────
+                RectTransform window = __instance.transform as RectTransform;
+                if (window == null)
                 {
-                    var method = Traverse.Create(f).Method("GetHealingPerDay");
-                    if (method.MethodExists())
-                        heal += method.GetValue<float>();
-                }
-                if (heal > 0)
-                    AddRow(container, ModMain.Localize("HealingRate"),
-                        $"{heal:F0} {ModMain.Localize("HpPerDay")}",
-                        new Color(0.3f, 0.9f, 0.3f));
-
-                // --- Soldiers In Treatment ---
-                var soldiers = Traverse.Create(pxBase).Property("Soldiers").GetValue<IList>();
-                int inTreatment = soldiers.Cast<object>()
-                    .Count(s => Traverse.Create(s).Method("IsHealing").GetValue<bool>());
-                if (inTreatment > 0)
-                    AddRow(container, ModMain.Localize("InTreatment"),
-                        inTreatment.ToString(),
-                        new Color(0.9f, 0.5f, 0.2f));
-
-                // --- Repair Rate ---
-                float repair = 0f;
-                foreach (var f in facilityList)
-                {
-                    var method = Traverse.Create(f).Method("GetVehicleRepairPerDay");
-                    if (method.MethodExists())
-                        repair += method.GetValue<float>();
-                }
-                if (repair > 0)
-                    AddRow(container, ModMain.Localize("RepairRate"),
-                        $"{repair:F0} {ModMain.Localize("HpPerDay")}",
-                        new Color(0.5f, 0.7f, 1.0f));
-
-                // --- Vehicles ---
-                var site = Traverse.Create(pxBase).Property("Site").GetValue<object>();
-                var geoLevel = Traverse.Create(site).Property("GeoLevel").GetValue<object>();
-                var faction = Traverse.Create(geoLevel).Property("PhoenixFaction").GetValue<object>();
-                var vehicles = Traverse.Create(faction).Property("Vehicles").GetValue<IList>();
-                var baseVehicles = vehicles.Cast<object>()
-                    .Where(v => Traverse.Create(v).Property("CurrentSite").GetValue<object>() == site)
-                    .ToList();
-                if (baseVehicles.Any())
-                {
-                    AddRow(container, ModMain.Localize("Vehicles"),
-                        baseVehicles.Count.ToString(),
-                        new Color(0.7f, 0.7f, 0.7f));
-                    foreach (var v in baseVehicles)
+                    // Fallback: nearest ancestor with a RectTransform.
+                    Transform t = __instance.transform.parent;
+                    while (t != null && window == null)
                     {
-                        var name = Traverse.Create(v).Property("Name").GetValue<string>();
-                        var health = Traverse.Create(v).Method("GetHealth").GetValue<object>();
-                        var cur = Traverse.Create(health).Property("IntValue").GetValue<int>();
-                        var max = Traverse.Create(health).Property("IntMax").GetValue<int>();
-                        AddRow(container, $"  {name}",
-                            $"{cur}/{max}",
-                            Color.white,
-                            indent: true);
+                        window = t as RectTransform;
+                        t = t.parent;
                     }
                 }
+                if (window != null)
+                {
+                    Vector2 sizeBefore = window.rect.size;
+                    Vector2 delta = new Vector2(0f, blockHeight + BlockGap);
+                    if (Mathf.Approximately(window.pivot.y, 0.5f))
+                    {
+                        // Center pivot: grow both ways, then shift the whole
+                        // window DOWN by half so the TOP edge stays put.
+                        window.sizeDelta += delta;
+                        window.anchoredPosition += new Vector2(0f, -delta.y / 2f);
+                    }
+                    else if (window.pivot.y >= 1f)
+                    {
+                        // Top pivot: growing the size already extends downward.
+                        window.sizeDelta += delta;
+                    }
+                    else
+                    {
+                        // Bottom pivot: extend downward by shifting as well.
+                        window.sizeDelta += delta;
+                        window.anchoredPosition += new Vector2(0f, -delta.y);
+                    }
+                    Seeker.LogOnce("FacilityPopup:metrics",
+                        $"FacilityInfoPopup layout: description h={anchorHeight:F0}, AAP block h={blockHeight:F0}, " +
+                        $"window '{window.name}' size {sizeBefore} -> {window.rect.size} (pivot.y={window.pivot.y}).");
+                }
+                else
+                {
+                    Seeker.LogOnce("FacilityPopup:nowindow",
+                        "FacilityInfoPopup layout: no window RectTransform found -- AAP block positioned below the description without window growth (may overflow the popup background).");
+                }
 
-                LayoutRebuilder.ForceRebuildLayoutImmediate(container as RectTransform);
+                clone.gameObject.SetActive(true);
+                Debug.Log($"[AAP] ExtendedBaseInfo: {lines.Count} lines added below the description (no overlap).");
             }
             catch (Exception e)
             {
-                Debug.LogError($"[AAP] ExtendedBaseInfo failed: {e.Message}");
+                // Hide-don't-break: never leave a half-positioned clone
+                // rendering on top of the vanilla description.
+                if (clone != null) UnityEngine.Object.Destroy(clone.gameObject);
+                Debug.LogError($"[AAP] ExtendedBaseInfo failed (block hidden, vanilla popup intact): {e}");
             }
-        }
-
-        private static void AddRow(Transform parent, string label, string value,
-            Color color, bool indent = false)
-        {
-            var row = new GameObject($"AAP_Row_{label}", typeof(RectTransform));
-            row.transform.SetParent(parent, false);
-            var hl = row.AddComponent<HorizontalLayoutGroup>();
-            hl.childForceExpandWidth = false;
-            hl.childForceExpandHeight = false;
-            hl.spacing = 8;
-            hl.padding = indent ? new RectOffset(20, 0, 0, 0) : new RectOffset(0, 0, 0, 0);
-
-            var l = new GameObject("AAP_Label", typeof(RectTransform))
-                .AddComponent<TextMeshProUGUI>();
-            l.transform.SetParent(row.transform, false);
-            l.text = label;
-            l.fontSize = 14;
-            l.color = new Color(0.7f, 0.7f, 0.7f);
-
-            var s = new GameObject("AAP_Spacer", typeof(RectTransform))
-                .AddComponent<LayoutElement>();
-            s.transform.SetParent(row.transform, false);
-            s.flexibleWidth = 1;
-
-            var v = new GameObject("AAP_Value", typeof(RectTransform))
-                .AddComponent<TextMeshProUGUI>();
-            v.transform.SetParent(row.transform, false);
-            v.text = value;
-            v.fontSize = 14;
-            v.color = color;
-            v.alignment = TextAlignmentOptions.Right;
         }
     }
 }

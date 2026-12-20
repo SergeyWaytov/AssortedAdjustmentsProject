@@ -7,12 +7,27 @@ using UnityEngine;
 
 namespace SergeyWaytov.AssortedAdjustmentsProject
 {
+    /// <summary>
+    /// AAP 1.1 NOTE: Stealth/Accuracy/Speed/Perception on armour pieces live on the
+    /// piece's BodyPartAspectDef (TacticalItemDef.BodyPartAspectDef), not on the
+    /// item def itself - the old Traverse "_stealth"/"_accuracy" fallbacks were
+    /// silent no-ops. Only Armor is a real field on the item def. Verified against
+    /// the decompiled game assembly (BodyPartAspectDef.GetBaseStatModifications).
+    /// AAP T2: SetArmor uses the DefCache (def-name lookup), not the bare
+    /// DefRepository.GetDef(string) (GUID lookup) which silently returned null.
+    /// AAP Q6-A: the NJ_Heavy_Torso StartsWith sweep is intentional; it covers
+    /// all Heavy variants including the Jetpack torso (no aspect stats on
+    /// Jetpack, only Armor=45 is set there).
+    /// </summary>
     public static class ArmorAdjustments
     {
         public static void Apply(DefCache cache)
         {
             var repo = GameUtl.GameComponent<DefRepository>();
 
+            // Q6-A: sweeping to all Heavy incl. Jetpack. StartsWith catches
+            // _Jetpack_ variants (intentional). Aspect stats are skipped on
+            // the Jetpack torso (no BodyPartAspectDef), Armor is still set.
             SetStatsForAllMatching(repo, "NJ_Heavy_Torso", 45, -0.20f, 0.01f, -1f, 0f);
             SetStatsForAllMatching(repo, "NJ_Heavy_Legs", 40, -0.25f, 0.03f, -1f, 0f);
             SetStatsForAllMatching(repo, "NJ_Jugg_BIO_Helmet", 30, -0.10f, 0.03f, 0f, 0f);
@@ -25,28 +40,35 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             SetStatsForAllMatching(repo, "SY_Assault_Helmet", 20, 0.10f, 0f, 0f, 0f);
             SetStatsForAllMatching(repo, "SY_Assault_Legs", 20, 0.20f, 0f, 1f, 0f);
 
-            SetArmor(repo, "NJ_Heavy_LeftArm_BodyPartDef", 45);
-            SetArmor(repo, "NJ_Heavy_RightArm_BodyPartDef", 45);
-            SetArmor(repo, "NJ_Exo_BIO_LeftArm_BodyPartDef", 30);
-            SetArmor(repo, "NJ_Exo_BIO_RightArm_BodyPartDef", 30);
-            SetArmor(repo, "SY_Assault_LeftArm_BodyPartDef", 22);
-            SetArmor(repo, "SY_Assault_RightArm_BodyPartDef", 22);
-            SetArmor(repo, "SY_Assault_LeftArm_Neon_BodyPartDef", 22);
-            SetArmor(repo, "SY_Assault_RightArm_Neon_BodyPartDef", 22);
-            SetArmor(repo, "SY_Assault_LeftArm_WhiteNeon_BodyPartDef", 22);
-            SetArmor(repo, "SY_Assault_RightArm_WhiteNeon_BodyPartDef", 22);
+            // T2: SetArmor now uses DefCache (name-keyed), not DefRepository.GetDef(string) (GUID).
+            SetArmor(cache, "NJ_Heavy_LeftArm_BodyPartDef", 45);
+            SetArmor(cache, "NJ_Heavy_RightArm_BodyPartDef", 45);
+            SetArmor(cache, "NJ_Exo_BIO_LeftArm_BodyPartDef", 30);
+            SetArmor(cache, "NJ_Exo_BIO_RightArm_BodyPartDef", 30);
+            SetArmor(cache, "SY_Assault_LeftArm_BodyPartDef", 22);
+            SetArmor(cache, "SY_Assault_RightArm_BodyPartDef", 22);
+            SetArmor(cache, "SY_Assault_LeftArm_Neon_BodyPartDef", 22);
+            SetArmor(cache, "SY_Assault_RightArm_Neon_BodyPartDef", 22);
+            SetArmor(cache, "SY_Assault_LeftArm_WhiteNeon_BodyPartDef", 22);
+            SetArmor(cache, "SY_Assault_RightArm_WhiteNeon_BodyPartDef", 22);
 
-            var tritonLeft = repo.GetDef("TritonElite_LeftArm_BodyPartDef") as TacticalItemDef;
-            var tritonRight = repo.GetDef("TritonElite_RightArm_BodyPartDef") as TacticalItemDef;
+            // FIXME T2: def TritonElite_LeftArm_BodyPartDef not found in current build
+            // (per audit T2 caveat). Cache lookup returns null gracefully; verify in-game.
+            var tritonLeft = cache.GetDef<TacticalItemDef>("TritonElite_LeftArm_BodyPartDef");
+            // FIXME T2: def TritonElite_RightArm_BodyPartDef not found in current build.
+            var tritonRight = cache.GetDef<TacticalItemDef>("TritonElite_RightArm_BodyPartDef");
             if (tritonLeft != null) { Debug.Log($"[AAP] Triton Left Arm HandsToUse: {tritonLeft.HandsToUse} -> 0"); tritonLeft.HandsToUse = 0; }
             if (tritonRight != null) { Debug.Log($"[AAP] Triton Right Arm HandsToUse: {tritonRight.HandsToUse} -> 0"); tritonRight.HandsToUse = 0; }
 
-            var neuralTorso = repo.GetDef("Neural_Torso_BodyPartDef");
-            var mountedTag = repo.GetDef("MountedWeapon_WeaponTagDef");
+            // FIXME T2: def Neural_Torso_BodyPartDef not found in current build.
+            // Also: T2 corrects MountedWeapon tag name (was MountedWeapon_WeaponTagDef,
+            // now MountedWeapon_TagDef -- audit T2 spec line 74).
+            var neuralTorso = cache.GetDef<BaseDef>("Neural_Torso_BodyPartDef");
+            var mountedTag = cache.GetDef<BaseDef>("MountedWeapon_TagDef");
             if (neuralTorso != null && mountedTag != null)
                 Helpers.AddDefToArrayField(neuralTorso, "WeaponProficiencies", mountedTag);
 
-            Debug.Log("[AAP] ArmorAdjustments applied (all skins via Traverse).");
+            Debug.Log("[AAP] ArmorAdjustments applied (armor via item def, stats via BodyPartAspectDef).");
         }
 
         private static void SetStatsForAllMatching(DefRepository repo, string nameStartsWith,
@@ -55,60 +77,36 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             foreach (var def in repo.GetAllDefs<TacticalItemDef>()
                          .Where(d => d.name.StartsWith(nameStartsWith)))
             {
-                float oldStealth = GetFloatValue(def, "Stealth");
-                float oldAcc = GetFloatValue(def, "Accuracy");
-                float oldSpeed = GetFloatValue(def, "Speed");
-                float oldPerc = GetFloatValue(def, "Perception");
                 int oldArmor = (int)def.Armor;
-
                 def.Armor = armor;
-                SetStatValue(def, "Stealth", stealth);
-                SetStatValue(def, "Accuracy", accuracy);
-                SetStatValue(def, "Speed", speed);
-                SetStatValue(def, "Perception", perception);
 
-                float newStealth = GetFloatValue(def, "Stealth");
-                float newAcc = GetFloatValue(def, "Accuracy");
-                float newSpeed = GetFloatValue(def, "Speed");
-                float newPerc = GetFloatValue(def, "Perception");
-                Debug.Log($"[AAP] {def.name}: Armor {oldArmor}->{armor}, Stealth {oldStealth}->{newStealth}, Acc {oldAcc}->{newAcc}, Spd {oldSpeed}->{newSpeed}, Perc {oldPerc}->{newPerc}");
+                var aspect = def.BodyPartAspectDef;
+                if (aspect != null)
+                {
+                    Debug.Log($"[AAP] {def.name}: Armor {oldArmor}->{armor}, " +
+                              $"Stealth {aspect.Stealth}->{stealth}, Acc {aspect.Accuracy}->{accuracy}, " +
+                              $"Spd {aspect.Speed}->{speed}, Perc {aspect.Perception}->{perception} (aspect: {aspect.name}).");
+                    aspect.Stealth = stealth;
+                    aspect.Accuracy = accuracy;
+                    aspect.Speed = speed;
+                    aspect.Perception = perception;
+                }
+                else
+                {
+                    Debug.Log($"[AAP] {def.name}: Armor {oldArmor}->{armor} (no BodyPartAspectDef - stat mods skipped).");
+                }
             }
         }
 
-        private static float GetFloatValue(object target, string propName)
+        // T2: cache-keyed lookup so the def name resolves. DefRepository.GetDef(string)
+        // expects a GUID; passing a def name silently returned null for every arm.
+        private static void SetArmor(DefCache cache, string defName, int armor)
         {
-            var t = Traverse.Create(target);
-            string fieldName = "_" + char.ToLower(propName[0]) + propName.Substring(1);
-            var field = t.Field(fieldName);
-            if (field != null && field.FieldExists()) return field.GetValue<float>();
-            var prop = t.Property(propName);
-            return (prop != null && prop.PropertyExists()) ? prop.GetValue<float>() : 0f;
-        }
-
-        private static void SetStatValue(object target, string propName, float value)
-        {
-            var t = Traverse.Create(target);
-            string fieldName = "_" + char.ToLower(propName[0]) + propName.Substring(1);
-            var field = t.Field(fieldName);
-            if (field != null && field.FieldExists())
-            {
-                field.SetValue(value);
-                return;
-            }
-            var prop = t.Property(propName);
-            if (prop != null && prop.PropertyExists())
-                prop.SetValue(value);
-        }
-
-        private static void SetArmor(DefRepository repo, string defName, int armor)
-        {
-            var def = repo.GetDef(defName) as TacticalItemDef;
-            if (def != null)
-            {
-                int old = (int)def.Armor;
-                def.Armor = armor;
-                Debug.Log($"[AAP] {defName}: Armor {old} -> {armor}");
-            }
+            TacticalItemDef def = cache.GetDef<TacticalItemDef>(defName);
+            if (def == null) { Debug.LogWarning($"[AAP] Armor def not found: {defName}"); return; }
+            int old = (int)def.Armor;
+            def.Armor = armor;
+            Debug.Log($"[AAP] {defName}: Armor {old} -> {armor}");
         }
     }
 }

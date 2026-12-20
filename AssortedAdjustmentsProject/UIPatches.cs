@@ -3,7 +3,6 @@ using Base.Defs;
 using Base.UI;
 using Base.UI.MessageBox;
 using HarmonyLib;
-using I2.Loc;
 using PhoenixPoint.Common.Core;
 using PhoenixPoint.Common.Entities.Items;
 using PhoenixPoint.Geoscape.Entities;
@@ -26,14 +25,61 @@ using UnityEngine.UI;
 
 namespace SergeyWaytov.AssortedAdjustmentsProject
 {
-    // ===== DISABLE RIGHT-CLICK MOVE (Dynamic Type Resolution) =====
-    [HarmonyPatch]
-    public static class DisableRightClickMovePatch
+    // ===== MOD OPTIONS LOCALIZATION RE-ASSERT (menu) =====
+    // AAP 1.2.2 fix: the boot-time import can run before the game finishes
+    // populating source 0's language table (Sep-23 build), so the Mod Options
+    // panel can render English even in RU locale until a level is loaded. The
+    // level-start patch (PsychicRetroactiveGates_Patch) already re-asserts on
+    // save load; this covers the main-menu path - the moment the mod
+    // management screen opens, before its panel is built.
+    [HarmonyPatch(typeof(PhoenixPoint.Home.View.ViewStates.UIStateModManagment), "EnterState")]
+    public static class ModOptionsLocalizationReassert_Patch
     {
+        static void Postfix()
+        {
+            try
+            {
+                if (ModMain.Self == null) return;
+                ModMain.Self.ImportLocalization();
+                I2.Loc.LocalizationManager.LocalizeAll(true);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[AAP] Mod Options localization re-assert failed: " + e);
+            }
+        }
+    }
+
+    // ===== SMART RIGHT-CLICK (accidental-move guard) =====
+    // AAP 1.2.2: replaces the blunt "RMB never moves" patch. Root cause of the
+    // accidental moves players reported: vanilla's OnRightClickMove closes a
+    // contextual menu on RMB and sets a 0.5s cooldown - but a SECOND right
+    // click after that cooldown (the natural "close it again" habit, or just
+    // the next cancel-click) issues a move to whatever tile is under the
+    // cursor. The old fix disabled RMB-move entirely, which also hit every
+    // other use of the shared UIStateCharacterSelected state. Vehicles have
+    // their own selected state and never use "Right Mouse Click Move", so
+    // they were collateral damage of the global suppression.
+    //
+    // Proper fix: RMB-move stays fully available; a right click is only
+    // swallowed when it lands on the exact tile that was under the cursor
+    // when a contextual menu closed, within a short echo window (1.2s).
+    // Moving the mouse to a different tile = intentional move, always allowed.
+    [HarmonyPatch]
+    public static class SmartRightClickPatch
+    {
+        private static Vector3? _lastCloseHover;
+        private static float _lastCloseTime;
+
+        public static bool Prepare()
+        {
+            return ModMain.Cfg != null;
+        }
+
         [HarmonyTargetMethod]
         public static MethodBase TargetMethod()
         {
-            Type type = AccessTools.TypeByName("UIStateCharacterSelected");
+            Type type = AccessTools.TypeByName("PhoenixPoint.Tactical.View.ViewStates.UIStateCharacterSelected");
             return AccessTools.Method(type, "OnRightClickMove");
         }
 
@@ -42,106 +88,65 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
         {
             try
             {
-                var traverse = Traverse.Create(__instance);
-                var contextualMenuModule = traverse.Field("_contextualMenuModule").GetValue<object>();
-                if (contextualMenuModule != null)
+                if (ModMain.Cfg?.DisableRightClickMove == true)
                 {
-                    bool isVisible = Traverse.Create(contextualMenuModule).Property("IsContextualMenuVisible").GetValue<bool>();
-                    if (isVisible)
-                        traverse.Method("CloseContextualMenu").GetValue();
-                }
-                return false; // Skip original move
-            }
-            catch (Exception e) { Debug.LogError($"[AAP] DisableRightClickMove failed: {e.Message}"); return true; }
-        }
-    }
-
-    // ===== EXTENDED AGENDA TRACKER ETA =====
-    
-    internal static class ExtendedAgendaTrackerETA
-    {
-        private static bool GetTravelTime(GeoVehicle v, out float t, GeoSite target = null)
-        {
-            t = 0f;
-            // ---- ADDED NULL CHECKS ----
-            if (v == null || v.Navigation == null) return false;
-            if (target == null && v.FinalDestination == null) return false;
-
-            var cur = v.CurrentSite?.WorldPosition ?? v.WorldPosition;
-            var dest = target == null ? v.FinalDestination.WorldPosition : target.WorldPosition;
-            var path = v.Navigation.FindPath(cur, dest, out bool ok);
-            if (!ok || path.Count < 2) return false;
-            float d = 0;
-            for (int i = 0; i < path.Count - 1; i++) d += GeoMap.Distance(path[i].Pos.WorldPosition, path[i + 1].Pos.WorldPosition).Value;
-            t = d / v.Stats.Speed.Value;
-            return true;
-        }
-
-        private static float GetExplorationTime(GeoVehicle v, float h)
-        {
-            // ---- ADDED NULL CHECK ----
-            if (v == null) return h;
-
-            try
-            {
-                var u = typeof(GeoVehicle).GetField("_explorationUpdateable", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(v);
-                if (u == null) return h;
-                var e = (NextUpdate)u.GetType().GetProperty("NextUpdate")?.GetValue(u);
-                return (float)-(v.Timing.Now - e.NextTime).TimeSpan.TotalHours;
-            }
-            catch { return h; }
-        }
-
-        private static string AppendTime(float h)
-        {
-            var tu = TimeUnit.FromHours(h);
-            // ---- FIX: Use ScriptableObject.CreateInstance instead of new ----
-            var tf = ScriptableObject.CreateInstance<TimeRemainingFormatterDef>();
-            tf.DaysText = new LocalizedTextBind("{0}d", true);
-            tf.HoursText = new LocalizedTextBind("{0}h", true);
-            return "   ~ " + UIUtil.FormatTimeRemaining(tu, tf);
-        }
-
-        [HarmonyPatch]
-        public static class UIModuleSiteContextualMenu_SetMenuItems_Patch
-        {
-            [HarmonyTargetMethod]
-            public static MethodBase TargetMethod() => AccessTools.Method("PhoenixPoint.Geoscape.View.ViewModules.UIModuleSiteContextualMenu:SetMenuItems");
-
-            [HarmonyPostfix]
-            public static void Postfix(object __instance, GeoSite site, List<SiteContextualMenuItem> ____menuItems)
-            {
-                try
-                {
-                    foreach (var item in ____menuItems)
+                    // Legacy hard-disable: RMB never moves; it only closes the
+                    // contextual menu. Kept for players who prefer it.
+                    object menu = Traverse.Create(__instance).Property("_contextualMenuModule").GetValue<object>();
+                    if (menu != null)
                     {
-                        GeoVehicle v = item.Ability?.GeoActor as GeoVehicle;
-                        if (item.Ability is MoveVehicleAbility move && move.GeoActor is GeoVehicle mv && mv.CurrentSite != site)
-                        {
-                            // ---- ADDED NULL CHECKS ----
-                            if (mv == null || mv.Navigation == null)
-                                continue;
-
-                            if (GetTravelTime(mv, out float eta, site))
-                                item.ItemText.text += AppendTime(eta);
-                        }
-                        else if (item.Ability is ExploreSiteAbility)
-                        {
-                            // ---- ADDED NULL CHECKS ----
-                            if (v == null || v.Navigation == null)
-                                continue;
-
-                            float h = GetExplorationTime(v, (float)site.ExplorationTime.TimeSpan.TotalHours);
-                            item.ItemText.text += AppendTime(h);
-                        }
+                        Traverse.Create(__instance).Method("CloseContextualMenu", new object[] { true }).GetValue();
                     }
+                    return false;
                 }
-                catch (Exception e)
+
+                if (ModMain.Cfg?.SmartRightClickGuard != true)
                 {
-                    Debug.LogError($"[AAP] SetMenuItems ETA failed: {e.Message}");
+                    return true;   // vanilla behavior, no guard
                 }
+
+                Traverse state = Traverse.Create(__instance);
+                object menu2 = state.Property("_contextualMenuModule").GetValue<object>();
+                bool menuVisible = menu2 != null && Traverse.Create(menu2).Field("IsContextualMenuVisible").GetValue<bool>();
+                object hover = state.Field("_hoverSelection").GetValue<object>();
+                Vector3 hoverPos = hover != null
+                    ? (Vector3)Traverse.Create(hover).Field("ActionGridPos").GetValue()
+                    : Vector3.zero;
+
+                if (menuVisible)
+                {
+                    // This RMB closes a menu: remember what tile is under the
+                    // cursor so the echo click cannot move there.
+                    _lastCloseHover = hoverPos;
+                    _lastCloseTime = Time.time;
+                    return true;   // vanilla closes the menu (and re-arms its own 0.5s cooldown)
+                }
+
+                // Menu-close echo: same tile, within the echo window after a
+                // menu was closed by RMB -> swallow instead of moving.
+                if (_lastCloseHover.HasValue
+                    && hoverPos == _lastCloseHover.Value
+                    && Time.time - _lastCloseTime < 1.2f)
+                {
+                    _lastCloseHover = null;
+                    return false;
+                }
+
+                _lastCloseHover = null;
+                return true;   // normal RMB-move (incl. re-aiming after moving the cursor)
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[AAP] SmartRightClick failed: {e.Message}");
+                return true;
             }
         }
     }
-    
+
+    // AAP U7: ExtendedAgendaTrackerETA and the nested
+    // UIModuleSiteContextualMenu_SetMenuItems_Patch class have been DELETEd.
+    // They duplicated vanilla's site-contextual-menu ETA computation (the
+    // game already shows travel/exploration ETA in those menus) and were
+    // a maintenance trap. The B6 raw-literal fallbacks at the old lines
+    // 108-109 ({0}d / {0}h) lived inside the deleted class and are gone too.
 }
