@@ -19,6 +19,15 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
     {
         private Harmony harmony;
 
+        // Vanilla I2 term keys for the two lore researches ("completed" text).
+        // Their CSV rows carry vanilla+lore content; the terms are removed and
+        // re-imported together with the AAP_ terms on every localization pass.
+        internal static readonly string[] VanillaLoreTermKeys =
+        {
+            "PX_ALIEN_MINDFRAGGER_RESEARCHDEF_COMPLETE",
+            "PX_PYSCHICATTACK_RESEARCHDEF_COMPLETE"
+        };
+
         // Static self-reference so level-start patches can re-assert mod state
         // (localization import + lore binds) after the game rebuilds sources.
         internal static ModMain Self;
@@ -88,6 +97,10 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             // activate via Prepare() according to the mod options)
             LimitedWar.Apply(DefCache);
 
+            // Improvised Arsenal (off by default; def cloning is idempotent, so
+            // enabling mid-session via Mod Options creates the items immediately)
+            ImprovisedArsenal.Apply(DefCache);
+
             // Update soldier templates and create the fixed Jacob reference
             FixSoldierTemplates();
 
@@ -114,6 +127,9 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 Debug.Log("[AAP] Config changed - re-applying def adjustments.");
                 AbilityAdjustments.Apply(DefCache);
                 VehicleAdjustments.Apply(DefCache);
+                // Improvised Arsenal: cloning is GUID-idempotent, so flipping the
+                // toggle on mid-session immediately creates the weapon defs.
+                ImprovisedArsenal.Apply(DefCache);
                 // AAP G2: Festering Skies / Corrupted Horizons adjustments cannot be
                 // live-reversed (defs are mutated, not captured/restored). Removed
                 // the no-op re-apply calls here; toggling these requires a game restart
@@ -177,10 +193,19 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 // unreachable (rendered as MISSING KEY). AddNewTerms preserves all
                 // existing languages and the manual remove-then-add makes the
                 // import idempotent across save/load cycles.
+                // AAP 1.2.3: the two vanilla research "completed" terms are removed
+                // and re-imported the same way, so the OG long-term storage itself
+                // carries vanilla+lore content (CSV rows keyed by the vanilla term
+                // keys). Every surface rendering those keys - Researches screen,
+                // completion popup, Phoenixpedia - shows the lore even if a def
+                // bind swap is reverted; the bind swap (AAP_*_FULL) carries the
+                // identical content as the second, redundant path.
                 for (int i = source.mTerms.Count - 1; i >= 0; i--)
                 {
                     string term = source.mTerms[i]?.Term;
-                    if (!string.IsNullOrEmpty(term) && term.StartsWith("AAP_", StringComparison.Ordinal))
+                    if (string.IsNullOrEmpty(term)) continue;
+                    bool isVanillaLore = System.Array.IndexOf(VanillaLoreTermKeys, term) >= 0;
+                    if (term.StartsWith("AAP_", StringComparison.Ordinal) || isVanillaLore)
                     {
                         source.RemoveTerm(term);
                     }
@@ -198,10 +223,48 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                 LocalizationManager.LocalizeAll(true);
                 int added = source.mTerms.Count - before;
                 Debug.Log($"[AAP] Localization: CSV processed in AddNewTerms mode ({added} new term(s); existing AAP_ terms removed and re-added; all languages preserved) from AAP_Localization.csv.");
+                LogVanillaLoreState(source);
             }
             catch (Exception e)
             {
                 Debug.LogError($"[AAP] Localization import failed: {e}");
+            }
+        }
+
+        /// <summary>
+        /// Diagnostic: confirm the OG long-term storage actually holds the lore
+        /// after each import pass - prints each vanilla lore term's EN/RU content
+        /// length and whether the lore header marker is present. Makes the next
+        /// Player.log prove (or disprove) the chain without guessing.
+        /// </summary>
+        private void LogVanillaLoreState(I2.Loc.LanguageSourceData source)
+        {
+            try
+            {
+                int ruIdx = source.GetLanguageIndexFromCode("ru", true, false);
+                int enIdx = source.GetLanguageIndexFromCode("en", true, false);
+                if (enIdx < 0) enIdx = source.GetLanguageIndex("English", true, false);
+                foreach (string key in VanillaLoreTermKeys)
+                {
+                    var td = source.GetTermData(key, false);
+                    if (td == null)
+                    {
+                        Debug.LogWarning($"[AAP] Vanilla lore term '{key}' missing after import.");
+                        continue;
+                    }
+                    string en = enIdx >= 0 && enIdx < td.Languages.Length ? td.Languages[enIdx] : null;
+                    string ru = ruIdx >= 0 && ruIdx < td.Languages.Length ? td.Languages[ruIdx] : null;
+                    // Markers cover both researches (the Mindfragger header says
+                    // "Silver-Eyed Man"; the Psychic lore's EN text only contains
+                    // lowercase "silver-eyed" + its own breakthrough header).
+                    bool enLore = en != null && (en.Contains("Silver-Eyed Man") || en.Contains("Psychic Influences breakthrough"));
+                    bool ruLore = ru != null && (ru.Contains("сереброглаз") || ru.Contains("Психические влияния"));
+                    Debug.Log($"[AAP] Vanilla lore term '{key}': EN {(en?.Length ?? 0)} chars (lore={enLore}), RU {(ru?.Length ?? 0)} chars (lore={ruLore}).");
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[AAP] Vanilla lore state check failed: " + e.Message);
             }
         }
 
@@ -240,7 +303,9 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
                     var row = rows[r];
                     if (row == null || row.Length <= ruCol) continue;
                     string key = row[0];
-                    if (string.IsNullOrEmpty(key) || !key.StartsWith("AAP_", StringComparison.Ordinal)) continue;
+                    if (string.IsNullOrEmpty(key)) continue;
+                    bool isLoreKey = System.Array.IndexOf(VanillaLoreTermKeys, key) >= 0;
+                    if (!key.StartsWith("AAP_", StringComparison.Ordinal) && !isLoreKey) continue;
                     var td = source.GetTermData(key, false);
                     if (td == null) continue;
                     string ru = row[ruCol];

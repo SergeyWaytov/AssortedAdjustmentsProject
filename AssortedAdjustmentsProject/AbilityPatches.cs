@@ -163,21 +163,46 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             // feature is removed in this build -- when it returns, add a
             // properly-resolved cache.GetDef<...> call back here.
 
-            // ===== Frenzy: speed boost from config (default toned-down 1.5) =====
-            // User report on the Workshop page: 1.75 allowed cross-map movement.
-            // Vanilla values are kept for Willpower/Damage (1.5); speed is configurable.
-            var frenzyStatus = cache.GetDef<BaseDef>("Frenzy_StatusDef");
-            if (frenzyStatus is FrenzyStatusDef frenzy)
+            // ===== Frenzy: final multipliers from config (all three stats) =====
+            // AAP 1.3.0 fix for the EN user report "set it to 0 and still x3 damage
+            // and speed". Three stacked causes:
+            //   1) The game applies stat x (1 + coefficient) - the def fields are
+            //      BONUS fractions, not final multipliers. The old code wrote the
+            //      config value straight into the field, so "1.5" meant +150%
+            //      (x2.5) in game. Config is now treated as the FINAL multiplier:
+            //      def coefficient = max(0, config - 1), so 1.5 = +50%, 1.0 or
+            //      lower disables that stat's bonus (the game skips zeroed stats).
+            //   2) More than one FrenzyStatusDef instance exists in the game
+            //      (Mad's original code iterated them all for this reason); the
+            //      old single "Frenzy_StatusDef" lookup left the actually-consumed
+            //      instances at vanilla values (x3 speed/damage), which no config
+            //      change could touch. Now every instance is patched.
+            //   3) Willpower/Damage were hardcoded 1.5 and ignored their config
+            //      fields - "can't modify damage". All three fields now apply.
+            float frenzySpeedFinal = cfg?.FrenzySpeedCoefficient ?? 1.5f;
+            float frenzyWillFinal = cfg?.FrenzyWillpowerCoefficient ?? 1.5f;
+            float frenzyDamageFinal = cfg?.FrenzyDamageCoefficient ?? 1.5f;
+            float frenzySpeedBonus = Mathf.Max(0f, frenzySpeedFinal - 1f);
+            float frenzyWillBonus = Mathf.Max(0f, frenzyWillFinal - 1f);
+            float frenzyDamageBonus = Mathf.Max(0f, frenzyDamageFinal - 1f);
+
+            var frenzyRepo = GameUtl.GameComponent<DefRepository>();
+            int frenzyDefs = 0;
+            foreach (var def in frenzyRepo.GetAllDefs<FrenzyStatusDef>())
             {
-                float speed = cfg?.FrenzySpeedCoefficient ?? 1.5f;
-                frenzy.SpeedCoefficient = speed;
-                frenzy.WillpowerCoefficient = 1.5f;
-                frenzy.DamageCoefficient = 1.5f;
-                Debug.Log($"[AAP] Frenzy coefficients set: Speed {speed} (config), Willpower 1.5, Damage 1.5.");
+                def.WillpowerCoefficient = frenzyWillBonus;
+                def.SpeedCoefficient = frenzySpeedBonus;
+                def.DamageCoefficient = frenzyDamageBonus;
+                frenzyDefs++;
+            }
+            if (frenzyDefs > 0)
+            {
+                Debug.Log($"[AAP] Frenzy: {frenzyDefs} status def instance(s) -> final x{frenzySpeedFinal} speed, " +
+                          $"x{frenzyWillFinal} willpower, x{frenzyDamageFinal} damage (config; 1 or lower disables).");
             }
             else
             {
-                Debug.LogWarning("[AAP] Frenzy_StatusDef not found. Frenzy unchanged.");
+                Debug.LogWarning("[AAP] Frenzy: no FrenzyStatusDef instances found. Frenzy unchanged.");
             }
 
             // ===== Increase Max Personal Abilities (config, default 5) =====

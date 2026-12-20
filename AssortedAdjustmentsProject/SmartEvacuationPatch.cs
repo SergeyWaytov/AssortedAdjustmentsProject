@@ -107,11 +107,17 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
             catch { }
         }
 
-        /// <summary>Localized text with an English fallback (CSV-safe).</summary>
+        /// <summary>Localized text with an English fallback (CSV-safe).
+        /// AAP 1.4.2: also treats I2's literal "missing key" placeholder output
+        /// as missing - a missing term previously rendered as "[missing key
+        /// text]" on screen (user report) because GetTranslation returns a
+        /// placeholder STRING, not null, so the fallback never fired.</summary>
         private static string LocalizeOr(string key, string fallback)
         {
             string s = ModMain.Localize(key);
-            return string.IsNullOrEmpty(s) ? fallback : s;
+            if (string.IsNullOrEmpty(s)) return fallback;
+            if (s.Contains("missing key") || s.Contains("MISSING KEY")) return fallback;
+            return s;
         }
 
         // ── Mass evacuation executor ───────────────────────────────────

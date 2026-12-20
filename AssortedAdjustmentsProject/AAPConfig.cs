@@ -61,6 +61,13 @@ namespace SergeyWaytov.AssortedAdjustmentsProject
         // items only; launchers/rockets/mortars untouched). Off = vanilla scatter.
         public bool DisableGrenadeScatter = false;
 
+        // Improvised Arsenal: three cheap "tier 0.5" starter weapons (Rebar
+        // Spear / Nail Gun / DIY Railgun) craftable from campaign start.
+        // Intended to be enabled at campaign start - enabling later also works
+        // (the items just appear in manufacturing); disabling does NOT remove
+        // items already crafted.
+        public bool EnableImprovisedArsenal = false;
+
         // ── Tunable values ────────────────────────────────────────────
 
         public int PersonalAbilitiesCount = 5;
